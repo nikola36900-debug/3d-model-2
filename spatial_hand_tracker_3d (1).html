@@ -1,0 +1,1868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OPTICAL_HAND_TRACK // _AW.2K65™</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Chakra Petch & Share Tech Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <!-- Three.js r128 + GLTF/DRACO Loaders for Custom .GLB Models -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Chakra Petch', 'sans-serif'],
+            mono: ['Share Tech Mono', 'monospace'],
+          },
+          colors: {
+            pitch: '#000000',
+            voidGray: '#0d0d0d',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'Share Tech Mono', monospace;
+    }
+
+    /* Full-Viewport Boxless Optical Camera Layer */
+    #bg-camera-layer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #000000;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.25s ease, filter 0.25s ease;
+    }
+
+    #bg-camera-layer.cam-hidden {
+      opacity: 0;
+    }
+
+    #bg-camera-layer.cam-bw {
+      filter: grayscale(100%) contrast(138%);
+    }
+
+    video#webcam-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0.85;
+      background: #000000;
+    }
+
+    canvas#camera-canvas {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Full-Viewport Transparent Three.js Layer */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      background: transparent;
+    }
+
+    canvas#three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Brutalist Monochrome Panels */
+    .brutal-panel {
+      background: rgba(0, 0, 0, 0.92);
+      border: 1px solid #ffffff;
+      border-radius: 0px;
+    }
+
+    /* Standby Hacker Terminal Overlay */
+    #standby-terminal-overlay {
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+    #standby-terminal-overlay.terminal-hidden {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    .terminal-scanlines {
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.03) 0px,
+        rgba(255, 255, 255, 0.03) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+    }
+
+    /* 45-Degree Caution Hazard Stripes */
+    .hazard-stripes {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        #ffffff 0px,
+        #ffffff 6px,
+        #000000 6px,
+        #000000 14px
+      );
+    }
+
+    .hazard-stripes-thin {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.85) 0px,
+        rgba(255, 255, 255, 0.85) 3px,
+        #000000 3px,
+        #000000 8px
+      );
+    }
+
+    /* Brutalist Range Sliders */
+    input[type="range"].brutal-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.35);
+      outline: none;
+    }
+
+    input[type="range"].brutal-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 10px;
+      height: 16px;
+      background: #ffffff;
+      border: 1px solid #000000;
+      cursor: pointer;
+    }
+
+    .writing-vertical {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+    }
+
+    @keyframes hardBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.15; }
+    }
+    .blink-hard {
+      animation: hardBlink 1.1s infinite;
+    }
+
+    .drawer-collapsed {
+      opacity: 0;
+      transform: translateX(-16px);
+      pointer-events: none;
+    }
+
+    /* Bottom-Right Resizable Stream Cam Widget */
+    #stream-cam-widget {
+      position: fixed;
+      bottom: 1.85rem;
+      right: 0.625rem;
+      width: 210px;
+      height: 138px;
+      min-width: 150px;
+      min-height: 102px;
+      max-width: min(460px, calc(100vw - 1.25rem));
+      max-height: min(340px, calc(100vh - 6.5rem));
+      z-index: 25;
+      transition: opacity 0.2s ease, transform 0.2s ease, filter 0.25s ease;
+    }
+
+    @media (min-width: 640px) {
+      #stream-cam-widget {
+        right: 1.5rem;
+        width: 240px;
+        height: 156px;
+      }
+    }
+
+    #stream-cam-widget.stream-hidden {
+      opacity: 0;
+      transform: translateY(10px) scale(0.96);
+      pointer-events: none;
+    }
+
+    #stream-cam-widget.cam-bw video#stream-cam-video {
+      filter: grayscale(100%) contrast(138%);
+    }
+
+    video#stream-cam-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      background: #000000;
+    }
+
+    canvas#stream-cam-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    #stream-resize-handle {
+      cursor: nwse-resize;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-pitch text-white antialiased">
+
+  <!-- Boxless Full-Viewport Optical Camera & Skeleton Layer -->
+  <div id="bg-camera-layer">
+    <video id="webcam-video" autoplay playsinline muted></video>
+    <canvas id="camera-canvas"></canvas>
+  </div>
+
+  <!-- Full-Viewport Three.js Canvas -->
+  <div id="canvas-container">
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- STANDBY HACKER TERMINAL OVERLAY (Active when 0 hands are tracked)      -->
+  <!-- ====================================================================== -->
+  <div id="standby-terminal-overlay" class="fixed inset-0 z-[5] pointer-events-none flex flex-col justify-between p-4 sm:p-8 overflow-hidden">
+    <div class="absolute inset-0 terminal-scanlines opacity-55"></div>
+
+    <!-- Live Streaming Hacker Code Columns -->
+    <div class="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-4 pt-24 sm:pt-28 opacity-65">
+      <div class="hidden md:block overflow-hidden h-36 border-l border-white/30 pl-3">
+        <div class="text-[9px] font-mono tracking-[0.25em] text-white/60 mb-1">// KERNEL_STREAM :: OPTICAL_DAEMON_06</div>
+        <pre id="terminal-code-left" class="text-[10px] leading-[1.35] font-mono text-white/80 whitespace-pre-wrap break-all"></pre>
+      </div>
+      <div class="overflow-hidden h-32 sm:h-36 border-l md:border-l-0 md:border-r border-white/30 pl-3 md:pl-0 md:pr-3 md:text-right">
+        <div class="text-[9px] font-mono tracking-[0.25em] text-white/60 mb-1">// NEURAL_HAND_BUFFER :: STANDBY_IDLE</div>
+        <pre id="terminal-code-right" class="text-[10px] leading-[1.35] font-mono text-white/80 whitespace-pre-wrap break-all"></pre>
+      </div>
+    </div>
+
+    <!-- Center Sequential Typewriter Clock, Date & MADE BY P.S. -->
+    <div class="relative z-10 my-auto flex flex-col items-center justify-center text-center px-2">
+      <div class="inline-flex items-center gap-2 px-2.5 py-0.5 border border-white/60 bg-black/85 text-[10px] tracking-[0.3em] text-white/90 mb-2">
+        <span class="w-1.5 h-1.5 bg-white inline-block blink-hard"></span>
+        <span>NO HANDS DETECTED // TERMINAL STANDBY</span>
+      </div>
+
+      <!-- 1. Big Real-Time Clock -->
+      <div id="terminal-big-time" class="font-display font-bold text-4xl sm:text-6xl md:text-7xl tracking-[0.12em] text-white leading-none min-h-[1.1em] drop-shadow-[0_0_20px_rgba(0,0,0,0.95)]">
+        00:00:00
+      </div>
+
+      <!-- 2. Big Real-Time Date -->
+      <div id="terminal-big-date" class="font-mono text-sm sm:text-xl md:text-2xl tracking-[0.28em] text-white/95 mt-2 uppercase bg-black/85 px-3 py-0.5 border-y border-white/40 min-h-[1.6em]">
+      </div>
+
+      <!-- 3. Big Letters: MADE BY P.S. -->
+      <div id="terminal-big-author" class="mt-4 sm:mt-5 px-4 sm:px-6 py-1.5 sm:py-2 bg-white text-black font-display font-bold text-2xl sm:text-4xl md:text-5xl tracking-[0.22em] uppercase border-2 border-white shadow-[0_0_25px_rgba(0,0,0,0.9)] min-h-[1.4em]">
+        MADE BY P.S.
+      </div>
+    </div>
+
+    <!-- Bottom Streaming Hex Dump Strip -->
+    <div class="relative z-10 pb-6 opacity-50 overflow-hidden">
+      <div id="terminal-hex-footer" class="text-[9px] font-mono tracking-[0.18em] text-white whitespace-nowrap overflow-hidden"></div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- PERIMETER INDUSTRIAL HUD CHROME                                        -->
+  <!-- ====================================================================== -->
+  <div class="fixed inset-0 z-10 pointer-events-none p-2 sm:p-3 flex flex-col justify-between">
+    <!-- Top Registration Crosshairs & Hairline Rule -->
+    <div class="flex items-center justify-between text-[11px] font-mono text-white/75">
+      <div class="flex items-center gap-2">
+        <span class="text-white font-bold">+</span>
+        <span class="tracking-[0.22em]">00-A45 // _AW.2K65™</span>
+      </div>
+      <div class="hidden md:flex items-center gap-4 tracking-[0.28em] text-white/50 text-[10px]">
+        <span>THE SLEEPER MUST AWAKEN</span>
+        <span class="inline-block w-16 h-2.5 hazard-stripes-thin border border-white/40"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="tracking-[0.2em]">PD-3P</span>
+        <span class="text-white font-bold">+</span>
+      </div>
+    </div>
+
+    <!-- Left Vertical Edge Strip -->
+    <div class="hidden sm:flex fixed left-2.5 top-1/2 -translate-y-1/2 flex-col items-center gap-3 text-[9px] tracking-[0.25em] text-white/45">
+      <span class="px-1 py-0.5 bg-white text-black font-bold">508</span>
+      <span class="writing-vertical rotate-180">OPTICAL_MAGNETIC_TAPE // COMPLETE</span>
+      <span class="font-display font-bold text-sm text-white/70">06</span>
+    </div>
+
+    <!-- Bottom Registration Crosshairs & Creator Credit -->
+    <div class="flex items-center justify-between text-[10px] font-mono text-white/75">
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <span class="text-white font-bold">+</span>
+        <span class="bg-white text-black px-1.5 py-0.5 font-bold tracking-widest border border-white">MADE BY P.S.</span>
+        <span class="hidden sm:inline bg-black text-white px-1.5 py-0.5 border border-white/50 font-bold">対角線</span>
+        <span class="hidden md:inline tracking-[0.2em] text-white/50">1555-028.6</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="hidden sm:inline bg-white text-black px-1.5 py-0.5 font-bold">水平</span>
+        <span class="tracking-[0.2em]">SYS.READY</span>
+        <span class="text-white font-bold">+</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- TOP-RIGHT DEDICATED CAMERA OUTPUT CONTROL BAR (ALWAYS VISIBLE)         -->
+  <!-- ====================================================================== -->
+  <div class="fixed top-14 right-2.5 sm:top-7 sm:right-6 z-30 pointer-events-auto flex flex-col items-end gap-1">
+    <div class="brutal-panel flex items-center divide-x divide-white/40 text-[10px] shadow-[0_0_20px_rgba(0,0,0,0.9)]">
+      <div class="px-2 py-1 bg-voidGray text-white font-mono tracking-wider flex items-center gap-1.5">
+        <span id="cam-bar-dot" class="w-1.5 h-1.5 bg-white/40 inline-block"></span>
+        <span id="cam-bar-status">CAM OUT: STANDBY</span>
+      </div>
+
+      <!-- Direct Camera Power Toggle inside Camera Bar -->
+      <button id="bar-cam-power-btn" type="button" class="px-2 py-1 bg-black text-white hover:bg-white hover:text-black transition-colors font-mono text-[10px] font-bold tracking-wider">
+        <span id="bar-cam-power-label">CAM: OFF</span>
+      </button>
+
+      <!-- Color vs Black & White Output Toggle -->
+      <button id="cam-color-mode-btn" type="button" class="px-2.5 py-1 bg-white text-black hover:bg-black hover:text-white transition-colors font-mono text-[10px] font-bold tracking-wider" title="Shortcut: M">
+        <span id="cam-color-label">OUT: COLOR</span>
+      </button>
+
+      <!-- Show / Hide Camera Output Toggle -->
+      <button id="toggle-cam-btn" type="button" class="px-2.5 py-1 bg-black text-white hover:bg-white hover:text-black transition-colors font-mono text-[10px] font-bold tracking-wider flex items-center gap-1" title="Shortcut: C">
+        <span id="cam-toggle-icon">[×]</span>
+        <span id="cam-toggle-label">HIDE</span>
+      </button>
+
+      <!-- Show / Hide Bottom-Right Resizable Stream Cam Toggle -->
+      <button id="toggle-stream-cam-btn" type="button" class="px-2 py-1 bg-white text-black hover:bg-black hover:text-white transition-colors font-mono text-[10px] font-bold tracking-wider" title="Shortcut: S">
+        <span id="stream-bar-label">STREAM: ON</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- BOTTOM-RIGHT RESIZABLE STREAM CAM WIDGET                               -->
+  <!-- ====================================================================== -->
+  <div id="stream-cam-widget" class="brutal-panel flex flex-col shadow-[0_0_24px_rgba(0,0,0,0.95)] pointer-events-auto">
+    <!-- Top Header Bar with Corner Resize Grip & Hide Option -->
+    <div class="flex items-center justify-between h-[22px] px-1.5 bg-voidGray border-b border-white/50 text-[9px] font-mono shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <!-- Top-Left Drag-to-Resize Handle -->
+        <div id="stream-resize-handle" class="w-4 h-4 flex items-center justify-center border border-white/60 bg-black text-white hover:bg-white hover:text-black transition-colors shrink-0" title="Drag corner to resize">
+          <span class="text-[9px] leading-none">↖</span>
+        </div>
+        <span class="font-bold tracking-wider truncate">STREAM</span>
+        <span id="stream-size-label" class="text-white/55 hidden sm:inline">240×156</span>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="stream-size-preset-btn" type="button" class="px-1 py-0.2 bg-black text-white hover:bg-white hover:text-black border border-white/40 text-[9px] font-bold leading-tight" title="Cycle Size (S / M / L)">
+          [⤢]
+        </button>
+        <button id="hide-stream-cam-btn" type="button" class="px-1 py-0.2 bg-white text-black hover:bg-black hover:text-white border border-white text-[9px] font-bold leading-tight" title="Hide Stream Cam (S)">
+          [×]
+        </button>
+      </div>
+    </div>
+
+    <!-- Stream Cam Video + Live Hand Skeleton Viewport -->
+    <div class="relative flex-1 w-full bg-black overflow-hidden">
+      <video id="stream-cam-video" autoplay playsinline muted></video>
+      <canvas id="stream-cam-canvas"></canvas>
+
+      <!-- Standby Overlay When Camera Is Off -->
+      <div id="stream-cam-standby" class="absolute inset-0 bg-black/90 flex flex-col items-center justify-center p-2 text-center">
+        <div class="w-full h-1.5 hazard-stripes-thin mb-1.5 opacity-70"></div>
+        <span class="text-[9px] font-mono tracking-[0.2em] text-white/80">STREAM // STANDBY</span>
+        <span class="text-[8px] font-mono text-white/50 mt-0.5">START CAM TO FEED</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- TOP-LEFT COMPACT HUD BAR + COLLAPSIBLE CONTROL PANEL                   -->
+  <!-- ====================================================================== -->
+  <header class="fixed top-6 left-2.5 sm:top-7 sm:left-6 z-20 flex flex-col items-start gap-1.5 max-w-[calc(100vw-1.25rem)] sm:max-w-[19rem] pointer-events-auto">
+
+    <!-- Always-Accessible Compact Top Action Strip -->
+    <div class="brutal-panel flex flex-wrap items-center divide-x divide-white/40 text-[10px]">
+      <div class="px-2 py-1 bg-white text-black font-display font-bold tracking-wider flex items-center gap-1">
+        <span>06</span>
+        <span class="text-[9px] font-mono">OPTICAL_3D</span>
+      </div>
+
+      <button id="quick-cam-btn" type="button" class="px-2 py-1 bg-black text-white hover:bg-white hover:text-black transition-colors font-mono text-[10px] font-bold tracking-wider">
+        <span id="quick-cam-label">▶ START CAM</span>
+      </button>
+
+      <button id="toggle-controls-btn" type="button" class="px-2 py-1 hover:bg-white hover:text-black transition-colors font-mono text-[10px] font-bold tracking-wider flex items-center gap-1" title="Shortcut: H">
+        <span id="controls-toggle-icon">[-]</span>
+        <span id="controls-toggle-label">HIDE</span>
+      </button>
+    </div>
+
+    <!-- Compact Collapsible Control Panel Drawer -->
+    <div id="control-panel-drawer" class="brutal-panel w-full sm:w-[19rem] transition-all duration-200 origin-top-left">
+      <div class="flex items-center justify-between px-2.5 py-1 border-b border-white/40 bg-voidGray">
+        <div class="flex items-center gap-1.5">
+          <span id="status-dot" class="w-1.5 h-1.5 bg-white inline-block blink-hard"></span>
+          <span id="status-text" class="text-[10px] tracking-widest uppercase">SYS // STANDBY</span>
+        </div>
+        <span class="text-[9px] text-white/55">[H]</span>
+      </div>
+
+      <div class="h-1.5 w-full hazard-stripes border-b border-white"></div>
+
+      <div class="p-2 space-y-2">
+        <!-- Primary Camera Start/Stop & Reset View Row -->
+        <div class="grid grid-cols-5 gap-1">
+          <button id="cam-power-btn" type="button" class="col-span-3 py-1 px-2 bg-white text-black hover:bg-black hover:text-white border border-white font-display font-bold text-[11px] tracking-wider uppercase transition-colors flex items-center justify-center gap-1.5">
+            <span id="cam-power-indicator" class="w-1.5 h-1.5 bg-black inline-block"></span>
+            <span id="cam-power-label">START CAM</span>
+          </button>
+
+          <button id="reset-view-btn" type="button" class="col-span-2 py-1 px-1.5 bg-black text-white hover:bg-white hover:text-black border border-white font-mono text-[10px] tracking-wider uppercase transition-colors" title="Shortcut: R">
+            [ RESET ]
+          </button>
+        </div>
+
+        <!-- Compact 4-Cell Live Telemetry Matrix -->
+        <div class="grid grid-cols-4 border border-white/60 divide-x divide-white/40 text-center bg-black">
+          <div class="py-1 px-0.5">
+            <div class="text-[8px] text-white/55">SPAN</div>
+            <div id="telemetry-distance" class="text-[11px] font-bold">--%</div>
+          </div>
+          <div class="py-1 px-0.5">
+            <div class="text-[8px] text-white/55">L-POS</div>
+            <div id="telemetry-pos-y" class="text-[11px] font-bold">+0.00</div>
+          </div>
+          <div class="py-1 px-0.5">
+            <div class="text-[8px] text-white/55">ZOOM</div>
+            <div id="telemetry-zoom" class="text-[11px] font-bold">1.00x</div>
+          </div>
+          <div class="py-1 px-0.5">
+            <div class="text-[8px] text-white/55">ROT</div>
+            <div id="telemetry-rotation" class="text-[11px] font-bold">16°</div>
+          </div>
+        </div>
+
+        <!-- 3D Model Selector -->
+        <div class="grid grid-cols-4 border border-white divide-x divide-white">
+          <button type="button" data-model="cybercore" class="model-btn active py-1 px-1 text-[9px] font-bold bg-white text-black tracking-wider transition-colors">
+            01.CORE
+          </button>
+          <button type="button" data-model="dna" class="model-btn py-1 px-1 text-[9px] font-bold bg-black text-white hover:bg-white/15 tracking-wider transition-colors">
+            02.HELIX
+          </button>
+          <button type="button" data-model="gyroscope" class="model-btn py-1 px-1 text-[9px] font-bold bg-black text-white hover:bg-white/15 tracking-wider transition-colors">
+            03.GYRO
+          </button>
+          <button type="button" data-model="customglb" id="custom-glb-tab-btn" class="model-btn py-1 px-1 text-[9px] font-bold bg-black text-white hover:bg-white/15 tracking-wider transition-colors">
+            04.GLB
+          </button>
+        </div>
+
+        <!-- Custom .GLB / .GLTF File Uploader -->
+        <div class="flex items-center gap-1">
+          <input id="glb-file-input" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" class="hidden" />
+          <button id="upload-glb-btn" type="button" class="w-full py-1 px-2 bg-voidGray text-white hover:bg-white hover:text-black border border-white/70 font-mono text-[9px] font-bold tracking-wider uppercase transition-colors flex items-center justify-between">
+            <span>[ + LOAD CUSTOM .GLB ]</span>
+            <span id="glb-filename-badge" class="text-white/60 truncate max-w-[92px]">NONE</span>
+          </button>
+        </div>
+
+        <!-- Independent Mode Toggles -->
+        <div class="grid grid-cols-3 gap-1 pt-0.5">
+          <button id="rot-mode-toggle" type="button" class="py-1 px-1 text-[9px] font-bold border border-white bg-white text-black transition-colors text-center">
+            ROT: ON
+          </button>
+          <button id="left-move-toggle" type="button" class="py-1 px-1 text-[9px] font-bold border border-white bg-white text-black transition-colors text-center">
+            L-MOVE: ON
+          </button>
+          <button id="idle-spin-toggle" type="button" class="py-1 px-1 text-[9px] font-bold border border-white bg-white text-black transition-colors text-center">
+            DRIFT: ON
+          </button>
+        </div>
+
+        <!-- Calibration Sliders -->
+        <div class="space-y-1.5 pt-1 border-t border-white/25">
+          <div>
+            <div class="flex justify-between text-[9px] mb-0.5">
+              <span class="text-white/80">2-HAND ZOOM</span>
+              <span id="zoom-sens-val" class="font-bold">1.5x</span>
+            </div>
+            <input id="zoom-sens-slider" type="range" min="0.5" max="3.0" step="0.1" value="1.5" class="brutal-slider" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[9px] mb-0.5">
+              <span class="text-white/80">UPWARD ROTATION</span>
+              <span id="rot-sens-val" class="font-bold">1.6x</span>
+            </div>
+            <input id="rot-sens-slider" type="range" min="0.5" max="3.5" step="0.1" value="1.6" class="brutal-slider" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[9px] mb-0.5">
+              <span class="text-white/80">LEFT-HAND Y-MOVE</span>
+              <span id="move-sens-val" class="font-bold">1.5x</span>
+            </div>
+            <input id="move-sens-slider" type="range" min="0.5" max="3.5" step="0.1" value="1.5" class="brutal-slider" />
+          </div>
+        </div>
+
+        <!-- Gesture Reference Footer -->
+        <div class="border-t border-white/25 pt-1.5 text-[9px] text-white/70 space-y-0.5 leading-tight">
+          <div>[↔] 2 HANDS SPAN : ZOOM IN/OUT</div>
+          <div>[↑] RAISE HAND : ROTATE 3D</div>
+          <div>[↕] LEFT HAND : MOVE UP/DOWN</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Non-Intrusive Brutalist Status Toast -->
+  <div id="toast-banner" class="fixed bottom-7 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 brutal-panel bg-white text-black text-[11px] font-bold tracking-widest uppercase opacity-0 pointer-events-none transition-opacity duration-200">
+    SYSTEM CALIBRATED
+  </div>
+
+  <!-- Full-Screen Drag & Drop Overlay for .GLB Files -->
+  <div id="glb-drop-overlay" class="fixed inset-0 z-50 bg-black/85 border-4 border-dashed border-white hidden items-center justify-center pointer-events-none">
+    <div class="brutal-panel px-6 py-4 text-center">
+      <div class="font-display font-bold text-xl sm:text-2xl tracking-[0.2em] text-white">DROP .GLB / .GLTF MODEL</div>
+      <div class="font-mono text-xs text-white/70 mt-1 tracking-widest">AUTO-SCALING &amp; HAND-TRACKING BIND READY</div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================================================
+    // APPLICATION STATE & REFERENCES
+    // ==========================================================================
+    const AppState = {
+      cameraActive: false,
+      cameraVisible: true,
+      streamCamVisible: true,
+      cameraBW: false,
+      controlsCollapsed: false,
+      activeModel: 'cybercore',
+      rotationEnabled: true,
+      leftMoveEnabled: true,
+      idleSpin: true,
+      zoomSensitivity: 1.5,
+      rotSensitivity: 1.6,
+      moveSensitivity: 1.5,
+
+      // Camera Zoom & 3D Model Transform Targets
+      targetZoom: 6.2,
+      currentZoom: 6.2,
+      minZoom: 2.1,
+      maxZoom: 14.0,
+
+      targetRotX: 0.28,
+      targetRotY: 0.52,
+      currentRotX: 0.28,
+      currentRotY: 0.52,
+
+      targetPosY: 0.0,
+      currentPosY: 0.0,
+
+      // Tracking Baselines
+      handsDetected: 0,
+      baselineHandDist: null,
+      baselineZoom: 6.2,
+      prevHandY: null,
+      prevLeftHandY: null,
+
+      // Custom .GLB State
+      customGLBScene: null,
+      customGLBMixer: null,
+      customGLBName: null,
+
+      // Standby Terminal Typewriter State
+      terminalVisible: true,
+      terminalStage: 0,
+      terminalCharIdx: 0,
+      terminalTypingDone: false,
+    };
+
+    const bgCameraLayer = document.getElementById('bg-camera-layer');
+    const videoElement = document.getElementById('webcam-video');
+    const camCanvas = document.getElementById('camera-canvas');
+    const camCtx = camCanvas.getContext('2d');
+    const streamWidget = document.getElementById('stream-cam-widget');
+    const streamVideo = document.getElementById('stream-cam-video');
+    const streamCanvas = document.getElementById('stream-cam-canvas');
+    const streamCtx = streamCanvas.getContext('2d');
+    const streamStandby = document.getElementById('stream-cam-standby');
+
+    // ==========================================================================
+    // TOAST NOTIFICATION HELPER
+    // ==========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast-banner');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2000);
+    }
+
+    // ==========================================================================
+    // THREE.JS 3D SCENE & FULL-COLOR MODELS + CUSTOM .GLB LOADER
+    // ==========================================================================
+    let scene, camera, renderer, modelContainer, particleField, ambientRing;
+    const clock = new THREE.Clock();
+
+    function initThreeScene() {
+      const threeCanvas = document.getElementById('three-canvas');
+      scene = new THREE.Scene();
+
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, AppState.currentZoom);
+
+      renderer = new THREE.WebGLRenderer({
+        canvas: threeCanvas,
+        antialias: true,
+        alpha: true,
+      });
+      renderer.setClearColor(0x000000, 0);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      // Multi-Color Studio Lighting for 3D Models & .GLB Assets
+      const hemiLight = new THREE.HemisphereLight(0x90e0ef, 0x240046, 0.95);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+      dirLight.position.set(5, 8, 7);
+      scene.add(dirLight);
+
+      const cyanLight = new THREE.PointLight(0x00f5d4, 2.4, 30);
+      cyanLight.position.set(5, 4, 6);
+      scene.add(cyanLight);
+
+      const magentaLight = new THREE.PointLight(0xf72585, 2.1, 30);
+      magentaLight.position.set(-5, -3, 5);
+      scene.add(magentaLight);
+
+      const goldLight = new THREE.PointLight(0xffbe0b, 1.5, 25);
+      goldLight.position.set(0, 6, -4);
+      scene.add(goldLight);
+
+      // Particle Starfield
+      const pCount = 260;
+      const pGeo = new THREE.BufferGeometry();
+      const pPos = new Float32Array(pCount * 3);
+      const pColors = new Float32Array(pCount * 3);
+      const palette = [
+        new THREE.Color(0x00f5d4),
+        new THREE.Color(0xf72585),
+        new THREE.Color(0xffbe0b),
+        new THREE.Color(0x7209b7),
+      ];
+      for (let i = 0; i < pCount; i++) {
+        pPos[i * 3] = (Math.random() - 0.5) * 28;
+        pPos[i * 3 + 1] = (Math.random() - 0.5) * 24;
+        pPos[i * 3 + 2] = (Math.random() - 0.5) * 18 - 4;
+        const c = palette[i % palette.length];
+        pColors[i * 3] = c.r;
+        pColors[i * 3 + 1] = c.g;
+        pColors[i * 3 + 2] = c.b;
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      pGeo.setAttribute('color', new THREE.BufferAttribute(pColors, 3));
+      const pMat = new THREE.PointsMaterial({
+        size: 0.09,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.78,
+      });
+      particleField = new THREE.Points(pGeo, pMat);
+      scene.add(particleField);
+
+      // Ambient Equatorial Reference Ring
+      const ringGeo = new THREE.RingGeometry(2.35, 2.4, 72);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x00f5d4,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.25,
+      });
+      ambientRing = new THREE.Mesh(ringGeo, ringMat);
+      ambientRing.rotation.x = Math.PI / 2.4;
+      scene.add(ambientRing);
+
+      modelContainer = new THREE.Group();
+      scene.add(modelContainer);
+      build3DModel(AppState.activeModel);
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        resizeCameraCanvas();
+      });
+    }
+
+    function clearModelContainer() {
+      while (modelContainer.children.length > 0) {
+        const child = modelContainer.children[0];
+        modelContainer.remove(child);
+      }
+    }
+
+    function build3DModel(type) {
+      clearModelContainer();
+      AppState.activeModel = type;
+
+      if (type === 'customglb') {
+        if (AppState.customGLBScene) {
+          modelContainer.add(AppState.customGLBScene);
+          return;
+        } else {
+          // If no .GLB is loaded yet, open file picker and fall back to cybercore
+          document.getElementById('glb-file-input').click();
+          type = 'cybercore';
+          AppState.activeModel = 'cybercore';
+        }
+      }
+
+      if (type === 'cybercore') {
+        const coreGeo = new THREE.IcosahedronGeometry(1.15, 1);
+        const coreMat = new THREE.MeshStandardMaterial({
+          color: 0x3a0ca3,
+          emissive: 0x00f5d4,
+          emissiveIntensity: 0.35,
+          metalness: 0.7,
+          roughness: 0.2,
+          flatShading: true,
+        });
+        modelContainer.add(new THREE.Mesh(coreGeo, coreMat));
+
+        const wireGeo = new THREE.IcosahedronGeometry(1.42, 1);
+        const wireMat = new THREE.MeshBasicMaterial({
+          color: 0x00f5d4,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.75,
+        });
+        const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+        wireMesh.name = 'outerWire';
+        modelContainer.add(wireMesh);
+
+        const torus1 = new THREE.Mesh(
+          new THREE.TorusGeometry(1.75, 0.04, 16, 80),
+          new THREE.MeshStandardMaterial({ color: 0xf72585, emissive: 0xf72585, emissiveIntensity: 0.55 })
+        );
+        torus1.rotation.x = Math.PI / 3;
+        torus1.name = 'torus1';
+        modelContainer.add(torus1);
+
+        const torus2 = new THREE.Mesh(
+          new THREE.TorusGeometry(1.95, 0.035, 16, 80),
+          new THREE.MeshStandardMaterial({ color: 0xffbe0b, emissive: 0xffbe0b, emissiveIntensity: 0.5 })
+        );
+        torus2.rotation.y = Math.PI / 4;
+        torus2.name = 'torus2';
+        modelContainer.add(torus2);
+      } else if (type === 'dna') {
+        const helixGroup = new THREE.Group();
+        helixGroup.name = 'helixGroup';
+        const pairs = 22;
+        for (let i = 0; i < pairs; i++) {
+          const y = (i - pairs / 2) * 0.19;
+          const angle = i * 0.42;
+          const radius = 1.05;
+
+          const s1 = new THREE.Mesh(
+            new THREE.SphereGeometry(0.11, 16, 16),
+            new THREE.MeshStandardMaterial({ color: 0x00f5d4, emissive: 0x00f5d4, emissiveIntensity: 0.5 })
+          );
+          s1.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+
+          const s2 = new THREE.Mesh(
+            new THREE.SphereGeometry(0.11, 16, 16),
+            new THREE.MeshStandardMaterial({ color: 0xf72585, emissive: 0xf72585, emissiveIntensity: 0.5 })
+          );
+          s2.position.set(-Math.cos(angle) * radius, y, -Math.sin(angle) * radius);
+
+          const rung = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.025, 0.025, radius * 2, 8),
+            new THREE.MeshStandardMaterial({ color: 0xffbe0b, emissive: 0xffbe0b, emissiveIntensity: 0.35 })
+          );
+          rung.position.set(0, y, 0);
+          rung.rotation.z = Math.PI / 2;
+          rung.rotation.y = -angle;
+
+          helixGroup.add(s1, s2, rung);
+        }
+        modelContainer.add(helixGroup);
+      } else if (type === 'gyroscope') {
+        const centerSphere = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.65, 2),
+          new THREE.MeshStandardMaterial({
+            color: 0xffbe0b,
+            emissive: 0xf72585,
+            emissiveIntensity: 0.45,
+            metalness: 0.8,
+            roughness: 0.15,
+          })
+        );
+        modelContainer.add(centerSphere);
+
+        const ringConfigs = [
+          { r: 1.15, color: 0x00f5d4, name: 'gRing1' },
+          { r: 1.5, color: 0xf72585, name: 'gRing2' },
+          { r: 1.85, color: 0x7209b7, name: 'gRing3' },
+        ];
+        ringConfigs.forEach((cfg, idx) => {
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(cfg.r, 0.055, 16, 80),
+            new THREE.MeshStandardMaterial({
+              color: cfg.color,
+              emissive: cfg.color,
+              emissiveIntensity: 0.45,
+              metalness: 0.6,
+              roughness: 0.25,
+            })
+          );
+          ring.rotation.set(idx * 0.6, idx * 0.8, 0);
+          ring.name = cfg.name;
+          modelContainer.add(ring);
+        });
+      }
+
+      syncModelTabButtons();
+    }
+
+    function syncModelTabButtons() {
+      document.querySelectorAll('.model-btn').forEach((btn) => {
+        const isActive = btn.dataset.model === AppState.activeModel;
+        btn.classList.toggle('bg-white', isActive);
+        btn.classList.toggle('text-black', isActive);
+        btn.classList.toggle('bg-black', !isActive);
+        btn.classList.toggle('text-white', !isActive);
+      });
+    }
+
+    function loadCustomGLBFile(file) {
+      if (!file) return;
+      if (!THREE.GLTFLoader) {
+        showToast('GLTF LOADER UNAVAILABLE');
+        return;
+      }
+
+      showToast(`LOADING ${file.name.toUpperCase()}...`);
+      const objectUrl = URL.createObjectURL(file);
+      const loader = new THREE.GLTFLoader();
+
+      if (THREE.DRACOLoader) {
+        const dracoLoader = new THREE.DRACOLoader();
+        dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/');
+        loader.setDRACOLoader(dracoLoader);
+      }
+
+      loader.load(
+        objectUrl,
+        (gltf) => {
+          URL.revokeObjectURL(objectUrl);
+
+          const rawRoot = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!rawRoot) {
+            showToast('EMPTY .GLB SCENE');
+            return;
+          }
+
+          // Compute bounding box to auto-center & normalize scale to fit viewport
+          const wrapper = new THREE.Group();
+          const box = new THREE.Box3().setFromObject(rawRoot);
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+          const maxDim = Math.max(size.x, size.y, size.z) || 1;
+          const targetScale = 2.7 / maxDim;
+
+          rawRoot.position.sub(center);
+          wrapper.add(rawRoot);
+          wrapper.scale.setScalar(targetScale);
+
+          // Setup animation mixer if the .GLB has embedded animations
+          if (gltf.animations && gltf.animations.length > 0) {
+            AppState.customGLBMixer = new THREE.AnimationMixer(rawRoot);
+            gltf.animations.forEach((clip) => {
+              AppState.customGLBMixer.clipAction(clip).play();
+            });
+          } else {
+            AppState.customGLBMixer = null;
+          }
+
+          AppState.customGLBScene = wrapper;
+          AppState.customGLBName = file.name;
+          AppState.activeModel = 'customglb';
+
+          const badge = document.getElementById('glb-filename-badge');
+          if (badge) {
+            badge.textContent = file.name.toUpperCase();
+            badge.classList.remove('text-white/60');
+            badge.classList.add('text-white');
+          }
+
+          clearModelContainer();
+          modelContainer.add(wrapper);
+          syncModelTabButtons();
+          resetCameraAndModel();
+          showToast(`LOADED: ${file.name.toUpperCase()}`);
+        },
+        undefined,
+        (err) => {
+          URL.revokeObjectURL(objectUrl);
+          console.error('GLB Load Error:', err);
+          showToast('FAILED TO PARSE .GLB');
+        }
+      );
+    }
+
+    // ==========================================================================
+    // MEDIAPIPE HANDS & BOXLESS + STREAM CAMERA TRACKING
+    // ==========================================================================
+    let handsDetector = null;
+    let mediaStream = null;
+    let trackingRafId = null;
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20],
+      [0, 17],
+    ];
+
+    function resizeCameraCanvas() {
+      camCanvas.width = window.innerWidth;
+      camCanvas.height = window.innerHeight;
+      syncStreamCanvasSize();
+    }
+
+    function syncStreamCanvasSize() {
+      if (!streamCanvas || !streamWidget) return;
+      const rect = streamCanvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        streamCanvas.width = Math.round(rect.width);
+        streamCanvas.height = Math.round(rect.height);
+      }
+      const wLabel = document.getElementById('stream-size-label');
+      if (wLabel) {
+        wLabel.textContent = `${Math.round(streamWidget.offsetWidth)}×${Math.round(streamWidget.offsetHeight)}`;
+      }
+    }
+
+    function initMediaPipeHands() {
+      if (handsDetector) return true;
+      if (typeof Hands === 'undefined') return false;
+
+      try {
+        handsDetector = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+        });
+        handsDetector.setOptions({
+          maxNumHands: 2,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.55,
+        });
+        handsDetector.onResults(onHandTrackingResults);
+        return true;
+      } catch (err) {
+        console.warn('MediaPipe init deferred:', err);
+        handsDetector = null;
+        return false;
+      }
+    }
+
+    async function startCameraTracking(isAutoStart = false) {
+      if (AppState.cameraActive) return;
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (!isAutoStart) showToast('CAMERA API NOT SUPPORTED');
+        return;
+      }
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+          audio: false,
+        });
+
+        videoElement.srcObject = mediaStream;
+        await videoElement.play();
+
+        if (streamVideo) {
+          streamVideo.srcObject = mediaStream;
+          await streamVideo.play();
+        }
+        if (streamStandby) {
+          streamStandby.classList.add('hidden');
+        }
+        syncStreamCanvasSize();
+
+        AppState.cameraActive = true;
+        AppState.baselineHandDist = null;
+        AppState.prevHandY = null;
+        AppState.prevLeftHandY = null;
+
+        resizeCameraCanvas();
+        updateCameraUIButtons();
+        initMediaPipeHands();
+
+        if (!isAutoStart) {
+          showToast('OPTICAL CAMERA ACTIVE');
+        }
+
+        const processFrame = async () => {
+          if (!AppState.cameraActive) return;
+          if (!handsDetector) initMediaPipeHands();
+          if (handsDetector && videoElement.readyState >= 2) {
+            try {
+              await handsDetector.send({ image: videoElement });
+            } catch (_) {
+              // Ignore transient frame errors
+            }
+          }
+          trackingRafId = requestAnimationFrame(processFrame);
+        };
+        trackingRafId = requestAnimationFrame(processFrame);
+      } catch (err) {
+        console.warn('Camera start failed:', err);
+        if (!isAutoStart) {
+          showToast('CAMERA ACCESS BLOCKED — CLICK CAM: OFF TO RETRY');
+        }
+      }
+    }
+
+    function stopCameraTracking() {
+      AppState.cameraActive = false;
+      AppState.handsDetected = 0;
+      AppState.baselineHandDist = null;
+      AppState.prevHandY = null;
+      AppState.prevLeftHandY = null;
+
+      if (trackingRafId) {
+        cancelAnimationFrame(trackingRafId);
+        trackingRafId = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+      }
+      videoElement.srcObject = null;
+      camCtx.clearRect(0, 0, camCanvas.width, camCanvas.height);
+
+      if (streamVideo) {
+        streamVideo.srcObject = null;
+      }
+      if (streamCtx) {
+        streamCtx.clearRect(0, 0, streamCanvas.width, streamCanvas.height);
+      }
+      if (streamStandby) {
+        streamStandby.classList.remove('hidden');
+      }
+
+      updateCameraUIButtons();
+      syncTerminalVisibility();
+      showToast('OPTICAL CAMERA STOPPED');
+    }
+
+    function updateCameraUIButtons() {
+      const active = AppState.cameraActive;
+      document.getElementById('cam-bar-status').textContent = active ? 'CAM OUT: LIVE' : 'CAM OUT: STANDBY';
+      const barDot = document.getElementById('cam-bar-dot');
+      barDot.classList.toggle('bg-white', active);
+      barDot.classList.toggle('blink-hard', active);
+      barDot.classList.toggle('bg-white/40', !active);
+
+      const barPowerBtn = document.getElementById('bar-cam-power-btn');
+      document.getElementById('bar-cam-power-label').textContent = active ? 'CAM: ON' : 'CAM: OFF';
+      barPowerBtn.classList.toggle('bg-white', active);
+      barPowerBtn.classList.toggle('text-black', active);
+      barPowerBtn.classList.toggle('bg-black', !active);
+      barPowerBtn.classList.toggle('text-white', !active);
+
+      document.getElementById('quick-cam-label').textContent = active ? '■ STOP CAM' : '▶ START CAM';
+      document.getElementById('cam-power-label').textContent = active ? 'STOP CAM' : 'START CAM';
+      document.getElementById('status-text').textContent = active ? 'OPTICAL // TRACKING' : 'SYS // STANDBY';
+    }
+
+    function onHandTrackingResults(results) {
+      if (!AppState.cameraActive) return;
+
+      const w = camCanvas.width;
+      const h = camCanvas.height;
+      camCtx.clearRect(0, 0, w, h);
+
+      const sw = streamCanvas.width;
+      const sh = streamCanvas.height;
+      if (streamCtx && sw > 0 && sh > 0) {
+        streamCtx.clearRect(0, 0, sw, sh);
+      }
+
+      const landmarksList = results.multiHandLandmarks || [];
+      const handednessList = results.multiHandedness || [];
+      AppState.handsDetected = landmarksList.length;
+
+      syncTerminalVisibility();
+
+      if (landmarksList.length === 0) {
+        AppState.baselineHandDist = null;
+        AppState.prevHandY = null;
+        AppState.prevLeftHandY = null;
+        document.getElementById('telemetry-distance').textContent = '--%';
+        return;
+      }
+
+      const handCenters = [];
+      let physicalLeftHand = null;
+
+      landmarksList.forEach((landmarks, idx) => {
+        const wrist = landmarks[0];
+        const midMcp = landmarks[9];
+        const cx = (wrist.x + midMcp.x) * 0.5;
+        const cy = (wrist.y + midMcp.y) * 0.5;
+
+        // Mirrored selfie camera: MediaPipe 'Right' label corresponds to user's physical Left hand
+        const rawLabel = handednessList[idx] && handednessList[idx].label ? handednessList[idx].label : '';
+        const isPhysicalLeft = rawLabel === 'Right';
+
+        const handInfo = { x: cx, y: cy, isPhysicalLeft, landmarks };
+        handCenters.push(handInfo);
+        if (isPhysicalLeft && !physicalLeftHand) {
+          physicalLeftHand = handInfo;
+        }
+
+        // Draw crisp hand skeleton overlay on full-screen camera canvas
+        const boneColor = isPhysicalLeft ? '#f72585' : '#00f5d4';
+        camCtx.strokeStyle = boneColor;
+        camCtx.lineWidth = 2;
+        camCtx.beginPath();
+        HAND_CONNECTIONS.forEach(([a, b]) => {
+          const ax = (1 - landmarks[a].x) * w;
+          const ay = landmarks[a].y * h;
+          const bx = (1 - landmarks[b].x) * w;
+          const by = landmarks[b].y * h;
+          camCtx.moveTo(ax, ay);
+          camCtx.lineTo(bx, by);
+        });
+        camCtx.stroke();
+
+        // Mirror skeleton onto bottom-right resizable stream cam
+        if (AppState.streamCamVisible && streamCtx && sw > 0 && sh > 0) {
+          streamCtx.strokeStyle = boneColor;
+          streamCtx.lineWidth = 1.5;
+          streamCtx.beginPath();
+          HAND_CONNECTIONS.forEach(([a, b]) => {
+            streamCtx.moveTo((1 - landmarks[a].x) * sw, landmarks[a].y * sh);
+            streamCtx.lineTo((1 - landmarks[b].x) * sw, landmarks[b].y * sh);
+          });
+          streamCtx.stroke();
+
+          landmarks.forEach((pt, jIdx) => {
+            streamCtx.fillStyle = jIdx % 4 === 0 ? '#ffbe0b' : '#ffffff';
+            streamCtx.fillRect((1 - pt.x) * sw - 1.5, pt.y * sh - 1.5, 3, 3);
+          });
+        }
+
+        // Draw joint nodes
+        landmarks.forEach((pt, jIdx) => {
+          const px = (1 - pt.x) * w;
+          const py = pt.y * h;
+          camCtx.fillStyle = jIdx % 4 === 0 ? '#ffbe0b' : '#ffffff';
+          camCtx.fillRect(px - 2.5, py - 2.5, 5, 5);
+        });
+
+        // Tag Left Hand on HUD
+        if (isPhysicalLeft) {
+          const lx = (1 - cx) * w;
+          const ly = cy * h;
+          camCtx.strokeStyle = '#f72585';
+          camCtx.lineWidth = 1.5;
+          camCtx.strokeRect(lx - 18, ly - 18, 36, 36);
+          camCtx.fillStyle = '#f72585';
+          camCtx.font = 'bold 11px "Share Tech Mono", monospace';
+          camCtx.fillText('L-HAND // Y-MOVE', lx + 24, ly + 4);
+        }
+      });
+
+      // Fallback if handedness wasn't classified: leftmost hand in mirrored view (x > 0.52)
+      if (!physicalLeftHand) {
+        const leftSideCandidate = handCenters.find((hc) => hc.x > 0.52);
+        if (leftSideCandidate) physicalLeftHand = leftSideCandidate;
+      }
+
+      // 1. TWO-HAND DISTANCE -> ZOOM IN (INCREASE) / ZOOM OUT (DECREASE)
+      if (handCenters.length >= 2) {
+        const h1 = handCenters[0];
+        const h2 = handCenters[1];
+        const dist = Math.hypot(h1.x - h2.x, h1.y - h2.y);
+
+        // Draw distance tether between the two hands
+        const x1 = (1 - h1.x) * w;
+        const y1 = h1.y * h;
+        const x2 = (1 - h2.x) * w;
+        const y2 = h2.y * h;
+
+        camCtx.save();
+        camCtx.strokeStyle = '#ffbe0b';
+        camCtx.lineWidth = 2;
+        camCtx.setLineDash([6, 6]);
+        camCtx.beginPath();
+        camCtx.moveTo(x1, y1);
+        camCtx.lineTo(x2, y2);
+        camCtx.stroke();
+        camCtx.restore();
+
+        const pct = Math.min(100, Math.round(dist * 140));
+        document.getElementById('telemetry-distance').textContent = `${pct}%`;
+
+        if (AppState.baselineHandDist === null) {
+          AppState.baselineHandDist = Math.max(dist, 0.06);
+          AppState.baselineZoom = AppState.targetZoom;
+        } else {
+          const ratio = dist / AppState.baselineHandDist;
+          const zoomDelta = (ratio - 1) * 4.5 * AppState.zoomSensitivity;
+          AppState.targetZoom = Math.max(
+            AppState.minZoom,
+            Math.min(AppState.maxZoom, AppState.baselineZoom - zoomDelta)
+          );
+        }
+      } else {
+        AppState.baselineHandDist = null;
+        document.getElementById('telemetry-distance').textContent = '1-HND';
+      }
+
+      // 2. UPWARD HAND MOVEMENT -> ROTATE 3D MODEL
+      const avgY = handCenters.reduce((acc, item) => acc + item.y, 0) / handCenters.length;
+      if (AppState.rotationEnabled && AppState.prevHandY !== null) {
+        const dy = AppState.prevHandY - avgY; // Positive when hand moves upward
+        if (Math.abs(dy) > 0.002) {
+          AppState.targetRotX -= dy * 4.2 * AppState.rotSensitivity;
+          AppState.targetRotY += dy * 3.1 * AppState.rotSensitivity;
+        }
+      }
+      AppState.prevHandY = avgY;
+
+      // 3. LEFT HAND UP / DOWN -> MOVE 3D MODEL VERTICALLY (Y-AXIS)
+      if (AppState.leftMoveEnabled && physicalLeftHand) {
+        if (AppState.prevLeftHandY !== null) {
+          const leftDy = AppState.prevLeftHandY - physicalLeftHand.y; // Positive when left hand moves up
+          if (Math.abs(leftDy) > 0.002) {
+            AppState.targetPosY = Math.max(
+              -2.6,
+              Math.min(2.6, AppState.targetPosY + leftDy * 4.8 * AppState.moveSensitivity)
+            );
+          }
+        }
+        AppState.prevLeftHandY = physicalLeftHand.y;
+      } else {
+        AppState.prevLeftHandY = null;
+      }
+    }
+
+    // ==========================================================================
+    // POINTER / TOUCH FALLBACK CONTROLS (WHEN CAMERA IS OFF)
+    // ==========================================================================
+    function initPointerFallback() {
+      const threeCanvas = document.getElementById('three-canvas');
+      let isDragging = false;
+      let prevX = 0;
+      let prevY = 0;
+      let prevPinchDist = null;
+
+      threeCanvas.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        prevX = e.clientX;
+        prevY = e.clientY;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const dx = (e.clientX - prevX) / window.innerWidth;
+        const dy = (e.clientY - prevY) / window.innerHeight;
+        prevX = e.clientX;
+        prevY = e.clientY;
+
+        if (e.shiftKey) {
+          AppState.targetPosY = Math.max(-2.6, Math.min(2.6, AppState.targetPosY - dy * 5));
+        } else {
+          AppState.targetRotY += dx * 4.5;
+          AppState.targetRotX += dy * 4.5;
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDragging = false;
+      });
+
+      threeCanvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        AppState.targetZoom = Math.max(
+          AppState.minZoom,
+          Math.min(AppState.maxZoom, AppState.targetZoom + e.deltaY * 0.004)
+        );
+      }, { passive: false });
+
+      threeCanvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          isDragging = true;
+          prevX = e.touches[0].clientX;
+          prevY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          isDragging = false;
+          prevPinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          prevY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+        }
+      }, { passive: true });
+
+      threeCanvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1 && isDragging) {
+          const dx = (e.touches[0].clientX - prevX) / window.innerWidth;
+          const dy = (e.touches[0].clientY - prevY) / window.innerHeight;
+          prevX = e.touches[0].clientX;
+          prevY = e.touches[0].clientY;
+          AppState.targetRotY += dx * 4.5;
+          AppState.targetRotX += dy * 4.5;
+        } else if (e.touches.length === 2 && prevPinchDist !== null) {
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+          const dy = (prevY - midY) / window.innerHeight;
+          prevY = midY;
+
+          const delta = (dist - prevPinchDist) * 0.015;
+          prevPinchDist = dist;
+          AppState.targetZoom = Math.max(
+            AppState.minZoom,
+            Math.min(AppState.maxZoom, AppState.targetZoom - delta)
+          );
+          AppState.targetPosY = Math.max(-2.6, Math.min(2.6, AppState.targetPosY + dy * 4.5));
+        }
+      }, { passive: true });
+
+      threeCanvas.addEventListener('touchend', () => {
+        isDragging = false;
+        prevPinchDist = null;
+      });
+    }
+
+    // ==========================================================================
+    // STANDBY HACKER TERMINAL OVERLAY (SEQUENTIAL TYPEWRITER)
+    // ==========================================================================
+    const HACKER_SNIPPETS = [
+      '0x004F8A :: INIT_OPTICAL_BUS [OK]',
+      'SCAN_MATRIX(1280x720) -> BUFFER_LOCKED',
+      'NEURAL_HAND_SOLVER :: AWAITING_VECTORS...',
+      'MEM_ALLOC 0x7FFE0020 >> ZERO_COPY_STREAM',
+      'SYNC_CLOCK_SIGNAL // _AW.2K65_DAEMON',
+      'TRACE_ROUTE 10.0.45.6 -> PORT_508_OPEN',
+      'CALIBRATING DEPTH_Z_AXIS [1.00x .. 14.0x]',
+      'CHECKSUM 0x9A4F2C1E VERIFIED // NO_HANDS',
+    ];
+
+    let terminalLogLinesLeft = [];
+    let terminalLogLinesRight = [];
+
+    function formatLiveTime() {
+      const now = new Date();
+      return now.toTimeString().split(' ')[0];
+    }
+
+    function formatLiveDate() {
+      const now = new Date();
+      return now.toLocaleDateString('en-US', {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit',
+      }).toUpperCase();
+    }
+
+    function triggerTerminalTypewriter() {
+      AppState.terminalStage = 0;
+      AppState.terminalCharIdx = 0;
+      AppState.terminalTypingDone = false;
+      document.getElementById('terminal-big-time').textContent = '';
+      document.getElementById('terminal-big-date').textContent = '';
+      document.getElementById('terminal-big-author').textContent = '';
+    }
+
+    function syncTerminalVisibility() {
+      const overlay = document.getElementById('standby-terminal-overlay');
+      const shouldShow = AppState.handsDetected === 0;
+      if (shouldShow && !AppState.terminalVisible) {
+        AppState.terminalVisible = true;
+        overlay.classList.remove('terminal-hidden');
+        triggerTerminalTypewriter();
+      } else if (!shouldShow && AppState.terminalVisible) {
+        AppState.terminalVisible = false;
+        overlay.classList.add('terminal-hidden');
+      }
+    }
+
+    function initStandbyTerminal() {
+      triggerTerminalTypewriter();
+
+      // Sequential Typewriter Interval: 1. Time -> 2. Date -> 3. MADE BY P.S.
+      setInterval(() => {
+        if (!AppState.terminalVisible) return;
+
+        const timeEl = document.getElementById('terminal-big-time');
+        const dateEl = document.getElementById('terminal-big-date');
+        const authorEl = document.getElementById('terminal-big-author');
+
+        const fullTime = formatLiveTime();
+        const fullDate = formatLiveDate();
+        const fullAuthor = 'MADE BY P.S.';
+
+        if (!AppState.terminalTypingDone) {
+          if (AppState.terminalStage === 0) {
+            AppState.terminalCharIdx++;
+            timeEl.textContent = fullTime.slice(0, AppState.terminalCharIdx) + '█';
+            if (AppState.terminalCharIdx >= fullTime.length) {
+              timeEl.textContent = fullTime;
+              AppState.terminalStage = 1;
+              AppState.terminalCharIdx = 0;
+            }
+          } else if (AppState.terminalStage === 1) {
+            AppState.terminalCharIdx++;
+            dateEl.textContent = fullDate.slice(0, AppState.terminalCharIdx) + '█';
+            if (AppState.terminalCharIdx >= fullDate.length) {
+              dateEl.textContent = fullDate;
+              AppState.terminalStage = 2;
+              AppState.terminalCharIdx = 0;
+            }
+          } else if (AppState.terminalStage === 2) {
+            AppState.terminalCharIdx++;
+            authorEl.textContent = fullAuthor.slice(0, AppState.terminalCharIdx) + '█';
+            if (AppState.terminalCharIdx >= fullAuthor.length) {
+              authorEl.textContent = fullAuthor;
+              AppState.terminalTypingDone = true;
+            }
+          }
+        } else {
+          timeEl.textContent = fullTime;
+          dateEl.textContent = fullDate;
+          authorEl.textContent = fullAuthor;
+        }
+      }, 65);
+
+      // Streaming Hacker Logs Interval
+      setInterval(() => {
+        if (!AppState.terminalVisible) return;
+
+        const randHex = () => Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0');
+        const lineL = `[${formatLiveTime()}] ${HACKER_SNIPPETS[Math.floor(Math.random() * HACKER_SNIPPETS.length)]} :: 0x${randHex()}`;
+        const lineR = `0x${randHex()}_${randHex()} >> VECTOR_NULL // IDLE_POLL`;
+
+        terminalLogLinesLeft.push(lineL);
+        if (terminalLogLinesLeft.length > 7) terminalLogLinesLeft.shift();
+        document.getElementById('terminal-code-left').textContent = terminalLogLinesLeft.join('\n');
+
+        terminalLogLinesRight.push(lineR);
+        if (terminalLogLinesRight.length > 7) terminalLogLinesRight.shift();
+        document.getElementById('terminal-code-right').textContent = terminalLogLinesRight.join('\n');
+
+        const hexStrip = Array.from({ length: 18 }, () => `0x${randHex()}`).join(' // ');
+        document.getElementById('terminal-hex-footer').textContent = hexStrip;
+      }, 220);
+    }
+
+    // ==========================================================================
+    // UI CONTROLS, RESIZABLE STREAM CAM & SHORTCUTS
+    // ==========================================================================
+    function toggleControlPanel() {
+      AppState.controlsCollapsed = !AppState.controlsCollapsed;
+      const drawer = document.getElementById('control-panel-drawer');
+      drawer.classList.toggle('drawer-collapsed', AppState.controlsCollapsed);
+      document.getElementById('controls-toggle-icon').textContent = AppState.controlsCollapsed ? '[+]' : '[-]';
+      document.getElementById('controls-toggle-label').textContent = AppState.controlsCollapsed ? 'SHOW' : 'HIDE';
+    }
+
+    function toggleCameraVisibility() {
+      AppState.cameraVisible = !AppState.cameraVisible;
+      bgCameraLayer.classList.toggle('cam-hidden', !AppState.cameraVisible);
+      document.getElementById('cam-toggle-icon').textContent = AppState.cameraVisible ? '[×]' : '[◉]';
+      document.getElementById('cam-toggle-label').textContent = AppState.cameraVisible ? 'HIDE' : 'SHOW';
+      showToast(AppState.cameraVisible ? 'CAMERA OUTPUT: VISIBLE' : 'CAMERA OUTPUT: HIDDEN');
+    }
+
+    function toggleStreamCamVisibility() {
+      AppState.streamCamVisible = !AppState.streamCamVisible;
+      streamWidget.classList.toggle('stream-hidden', !AppState.streamCamVisible);
+      const barBtn = document.getElementById('toggle-stream-cam-btn');
+      const barLabel = document.getElementById('stream-bar-label');
+      barLabel.textContent = AppState.streamCamVisible ? 'STREAM: ON' : 'STREAM: OFF';
+      barBtn.classList.toggle('bg-white', AppState.streamCamVisible);
+      barBtn.classList.toggle('text-black', AppState.streamCamVisible);
+      barBtn.classList.toggle('bg-black', !AppState.streamCamVisible);
+      barBtn.classList.toggle('text-white', !AppState.streamCamVisible);
+      if (AppState.streamCamVisible) {
+        syncStreamCanvasSize();
+      }
+      showToast(AppState.streamCamVisible ? 'STREAM CAM: SHOWN' : 'STREAM CAM: HIDDEN');
+    }
+
+    function initStreamCamResizer() {
+      const handle = document.getElementById('stream-resize-handle');
+      const presetBtn = document.getElementById('stream-size-preset-btn');
+      let isResizing = false;
+      let startX = 0;
+      let startY = 0;
+      let startW = 0;
+      let startH = 0;
+
+      const presets = [
+        { w: 200, h: 132, tag: 'SMALL' },
+        { w: 290, h: 188, tag: 'MEDIUM' },
+        { w: 380, h: 245, tag: 'LARGE' },
+      ];
+      let presetIdx = 0;
+
+      presetBtn.addEventListener('click', () => {
+        presetIdx = (presetIdx + 1) % presets.length;
+        const p = presets[presetIdx];
+        const maxW = Math.min(460, window.innerWidth - 20);
+        const maxH = Math.min(340, window.innerHeight - 104);
+        streamWidget.style.width = `${Math.min(p.w, maxW)}px`;
+        streamWidget.style.height = `${Math.min(p.h, maxH)}px`;
+        syncStreamCanvasSize();
+        showToast(`STREAM SIZE: ${p.tag}`);
+      });
+
+      function onStart(clientX, clientY) {
+        isResizing = true;
+        startX = clientX;
+        startY = clientY;
+        startW = streamWidget.offsetWidth;
+        startH = streamWidget.offsetHeight;
+      }
+
+      function onMove(clientX, clientY) {
+        if (!isResizing) return;
+        const deltaW = startX - clientX;
+        const deltaH = startY - clientY;
+        const maxW = Math.min(460, window.innerWidth - 20);
+        const maxH = Math.min(340, window.innerHeight - 104);
+        const nextW = Math.max(150, Math.min(maxW, startW + deltaW));
+        const nextH = Math.max(102, Math.min(maxH, startH + deltaH));
+        streamWidget.style.width = `${nextW}px`;
+        streamWidget.style.height = `${nextH}px`;
+        syncStreamCanvasSize();
+      }
+
+      function onEnd() {
+        isResizing = false;
+      }
+
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        onStart(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+      window.addEventListener('mouseup', onEnd);
+
+      handle.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          e.preventDefault();
+          onStart(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: false });
+      window.addEventListener('touchmove', (e) => {
+        if (isResizing && e.touches.length === 1) {
+          onMove(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+      window.addEventListener('touchend', onEnd);
+
+      syncStreamCanvasSize();
+    }
+
+    function toggleCameraColorMode() {
+      AppState.cameraBW = !AppState.cameraBW;
+      bgCameraLayer.classList.toggle('cam-bw', AppState.cameraBW);
+      streamWidget.classList.toggle('cam-bw', AppState.cameraBW);
+      const btn = document.getElementById('cam-color-mode-btn');
+      document.getElementById('cam-color-label').textContent = AppState.cameraBW ? 'OUT: B&W' : 'OUT: COLOR';
+      btn.classList.toggle('bg-white', !AppState.cameraBW);
+      btn.classList.toggle('text-black', !AppState.cameraBW);
+      btn.classList.toggle('bg-black', AppState.cameraBW);
+      btn.classList.toggle('text-white', AppState.cameraBW);
+      showToast(AppState.cameraBW ? 'CAMERA OUTPUT: BLACK & WHITE' : 'CAMERA OUTPUT: FULL COLOR');
+    }
+
+    function toggleCameraPower() {
+      if (AppState.cameraActive) {
+        stopCameraTracking();
+      } else {
+        startCameraTracking(false);
+      }
+    }
+
+    function resetCameraAndModel() {
+      AppState.targetZoom = 6.2;
+      AppState.targetRotX = 0.28;
+      AppState.targetRotY = 0.52;
+      AppState.targetPosY = 0.0;
+      AppState.baselineHandDist = null;
+      AppState.prevHandY = null;
+      AppState.prevLeftHandY = null;
+      showToast('VIEW & MODEL RECALIBRATED');
+    }
+
+    function initUIControls() {
+      document.getElementById('toggle-controls-btn').addEventListener('click', toggleControlPanel);
+      document.getElementById('toggle-cam-btn').addEventListener('click', toggleCameraVisibility);
+      document.getElementById('toggle-stream-cam-btn').addEventListener('click', toggleStreamCamVisibility);
+      document.getElementById('hide-stream-cam-btn').addEventListener('click', toggleStreamCamVisibility);
+      document.getElementById('cam-color-mode-btn').addEventListener('click', toggleCameraColorMode);
+      document.getElementById('cam-power-btn').addEventListener('click', toggleCameraPower);
+      document.getElementById('quick-cam-btn').addEventListener('click', toggleCameraPower);
+      document.getElementById('bar-cam-power-btn').addEventListener('click', toggleCameraPower);
+      document.getElementById('reset-view-btn').addEventListener('click', resetCameraAndModel);
+
+      // Model Switcher
+      document.querySelectorAll('.model-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          build3DModel(btn.dataset.model);
+        });
+      });
+
+      // Custom .GLB Uploader & Drag-and-Drop
+      const glbInput = document.getElementById('glb-file-input');
+      const uploadBtn = document.getElementById('upload-glb-btn');
+      const dropOverlay = document.getElementById('glb-drop-overlay');
+
+      uploadBtn.addEventListener('click', () => glbInput.click());
+      glbInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          loadCustomGLBFile(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropOverlay.classList.remove('hidden');
+        dropOverlay.classList.add('flex');
+      });
+
+      window.addEventListener('dragleave', (e) => {
+        if (!e.relatedTarget) {
+          dropOverlay.classList.add('hidden');
+          dropOverlay.classList.remove('flex');
+        }
+      });
+
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropOverlay.classList.add('hidden');
+        dropOverlay.classList.remove('flex');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          loadCustomGLBFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      // Mode Toggles
+      const rotToggle = document.getElementById('rot-mode-toggle');
+      rotToggle.addEventListener('click', () => {
+        AppState.rotationEnabled = !AppState.rotationEnabled;
+        rotToggle.textContent = AppState.rotationEnabled ? 'ROT: ON' : 'ROT: OFF';
+        rotToggle.classList.toggle('bg-white', AppState.rotationEnabled);
+        rotToggle.classList.toggle('text-black', AppState.rotationEnabled);
+        rotToggle.classList.toggle('bg-black', !AppState.rotationEnabled);
+        rotToggle.classList.toggle('text-white', !AppState.rotationEnabled);
+      });
+
+      const moveToggle = document.getElementById('left-move-toggle');
+      moveToggle.addEventListener('click', () => {
+        AppState.leftMoveEnabled = !AppState.leftMoveEnabled;
+        moveToggle.textContent = AppState.leftMoveEnabled ? 'L-MOVE: ON' : 'L-MOVE: OFF';
+        moveToggle.classList.toggle('bg-white', AppState.leftMoveEnabled);
+        moveToggle.classList.toggle('text-black', AppState.leftMoveEnabled);
+        moveToggle.classList.toggle('bg-black', !AppState.leftMoveEnabled);
+        moveToggle.classList.toggle('text-white', !AppState.leftMoveEnabled);
+      });
+
+      const driftToggle = document.getElementById('idle-spin-toggle');
+      driftToggle.addEventListener('click', () => {
+        AppState.idleSpin = !AppState.idleSpin;
+        driftToggle.textContent = AppState.idleSpin ? 'DRIFT: ON' : 'DRIFT: OFF';
+        driftToggle.classList.toggle('bg-white', AppState.idleSpin);
+        driftToggle.classList.toggle('text-black', AppState.idleSpin);
+        driftToggle.classList.toggle('bg-black', !AppState.idleSpin);
+        driftToggle.classList.toggle('text-white', !AppState.idleSpin);
+      });
+
+      // Sensitivity Sliders
+      const zoomSlider = document.getElementById('zoom-sens-slider');
+      zoomSlider.addEventListener('input', (e) => {
+        AppState.zoomSensitivity = parseFloat(e.target.value);
+        document.getElementById('zoom-sens-val').textContent = `${AppState.zoomSensitivity.toFixed(1)}x`;
+      });
+
+      const rotSlider = document.getElementById('rot-sens-slider');
+      rotSlider.addEventListener('input', (e) => {
+        AppState.rotSensitivity = parseFloat(e.target.value);
+        document.getElementById('rot-sens-val').textContent = `${AppState.rotSensitivity.toFixed(1)}x`;
+      });
+
+      const moveSlider = document.getElementById('move-sens-slider');
+      moveSlider.addEventListener('input', (e) => {
+        AppState.moveSensitivity = parseFloat(e.target.value);
+        document.getElementById('move-sens-val').textContent = `${AppState.moveSensitivity.toFixed(1)}x`;
+      });
+
+      // Keyboard Shortcuts: H (Hide Controls), C (Hide Camera), S (Stream Cam), M (Color/B&W), R (Reset)
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        const key = e.key.toLowerCase();
+        if (key === 'h') toggleControlPanel();
+        else if (key === 'c') toggleCameraVisibility();
+        else if (key === 's') toggleStreamCamVisibility();
+        else if (key === 'm') toggleCameraColorMode();
+        else if (key === 'r') resetCameraAndModel();
+      });
+    }
+
+    // ==========================================================================
+    // MAIN 60FPS ANIMATION LOOP
+    // ==========================================================================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const delta = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      if (AppState.customGLBMixer) {
+        AppState.customGLBMixer.update(delta);
+      }
+
+      if (AppState.idleSpin && AppState.handsDetected === 0) {
+        AppState.targetRotY += delta * 0.35;
+      }
+
+      // Exponential smoothing for Zoom, Rotation, and Vertical Translation
+      AppState.currentZoom += (AppState.targetZoom - AppState.currentZoom) * 0.12;
+      AppState.currentRotX += (AppState.targetRotX - AppState.currentRotX) * 0.14;
+      AppState.currentRotY += (AppState.targetRotY - AppState.currentRotY) * 0.14;
+      AppState.currentPosY += (AppState.targetPosY - AppState.currentPosY) * 0.14;
+
+      if (camera && modelContainer) {
+        camera.position.z = AppState.currentZoom;
+        modelContainer.rotation.x = AppState.currentRotX;
+        modelContainer.rotation.y = AppState.currentRotY;
+        modelContainer.position.y = AppState.currentPosY;
+
+        // Subtle internal sub-mesh animation
+        const torus1 = modelContainer.getObjectByName('torus1');
+        const torus2 = modelContainer.getObjectByName('torus2');
+        if (torus1) torus1.rotation.z = elapsed * 0.7;
+        if (torus2) torus2.rotation.x = elapsed * 0.5;
+
+        const gRing1 = modelContainer.getObjectByName('gRing1');
+        const gRing2 = modelContainer.getObjectByName('gRing2');
+        const gRing3 = modelContainer.getObjectByName('gRing3');
+        if (gRing1) gRing1.rotation.x += delta * 0.9;
+        if (gRing2) gRing2.rotation.y += delta * 0.7;
+        if (gRing3) gRing3.rotation.z += delta * 0.5;
+      }
+
+      if (particleField) {
+        particleField.rotation.y = elapsed * 0.04;
+      }
+
+      // Update Live Telemetry Readouts
+      const zoomFactor = (6.2 / AppState.currentZoom).toFixed(2);
+      const rotDeg = Math.round(((AppState.currentRotX * 180) / Math.PI) % 360);
+      const posSign = AppState.currentPosY >= 0 ? '+' : '';
+      document.getElementById('telemetry-zoom').textContent = `${zoomFactor}x`;
+      document.getElementById('telemetry-rotation').textContent = `${rotDeg}°`;
+      document.getElementById('telemetry-pos-y').textContent = `${posSign}${AppState.currentPosY.toFixed(2)}`;
+
+      if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+      }
+    }
+
+    // ==========================================================================
+    // BOOTSTRAP
+    // ==========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initThreeScene();
+      initPointerFallback();
+      initUIControls();
+      initStreamCamResizer();
+      initStandbyTerminal();
+      animate();
+      // Attempt automatic camera start on load (falls back cleanly if browser requires a click)
+      startCameraTracking(true);
+    });
+  </script>
+</body>
+</html>
